@@ -1,0 +1,164 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Lumea Quant: 50x Precision Engine</title>
+
+<style>
+body { background:#070707; color:#0ff; font-family:'Courier New', Courier, monospace; padding:20px; line-height: 1.2; }
+h2 { color:#ff00ff; border-bottom: 2px solid #333; padding-bottom: 8px; margin: 0; }
+.subtitle { color: #555; font-size: 11px; margin-bottom: 20px; text-transform: uppercase; }
+
+table { width:100%; border-collapse:collapse; background: #000; }
+th, td { padding:12px 8px; border: 1px solid #1a1a1a; text-align:center; font-size:12px; }
+th { background:#111; color:#ff00ff; font-weight: normal; }
+
+.strong-cyc { color: #00ffff; font-weight: bold; background: rgba(0, 255, 255, 0.05); }
+.impulse-cyc { color: #00ff99; }
+.noise-cyc { color: #333; }
+
+.buy-act { color: #00ff00; font-weight: bold; text-shadow: 0 0 5px #0f0; }
+.sell-act { color: #ff0000; font-weight: bold; text-shadow: 0 0 5px #f00; }
+.danger-row { background: #300 !important; }
+
+.dash { display: flex; gap: 15px; margin-bottom: 15px; }
+.card { background: #111; padding: 10px 20px; border: 1px solid #222; border-radius: 2px; }
+.val { color: #fff; font-weight: bold; }
+
+#pulse { width: 8px; height: 8px; border-radius: 50%; background: #222; display: inline-block; margin-right: 5px; }
+.active-pulse { background: #0f0 !important; box-shadow: 0 0 8px #0f0; }
+</style>
+</head>
+
+<body>
+
+<h2>🔥 LUMEA QUANT ENGINE v2 (BYBIT)</h2>
+<div class="subtitle">Real-Time Bybit Liquidation Intelligence</div>
+
+<div class="dash">
+<div class="card"><div id="pulse"></div> Socket: <span id="status" class="val">CONNECTING</span></div>
+<div class="card">Cap: <span class="val">$10.00</span></div>
+<div class="card">Lev: <span class="val">50x</span></div>
+<div class="card">Pairs: <span id="pair-count" class="val">0</span></div>
+</div>
+
+<table>
+<thead>
+<tr>
+<th>Time</th>
+<th>Symbol</th>
+<th>Signal</th>
+<th>Type</th>
+<th>Price</th>
+<th>Qty</th>
+<th>Volatility</th>
+</tr>
+</thead>
+<tbody id="tbody"></tbody>
+</table>
+
+<script>
+const trackers = {};
+const MAX_LEN = 50;
+
+function getTracker(s){
+    if(!trackers[s]){
+        trackers[s] = {p:[]};
+        document.getElementById("pair-count").innerText = Object.keys(trackers).length;
+    }
+    return trackers[s];
+}
+
+/* ===== SIMPLE STATS ===== */
+
+function getVol(p){
+    if(p.length < 10) return "LOW";
+
+    let v = 0;
+    const a = 0.1, b = 0.85, w = 0.000001;
+
+    for(let i=1;i<p.length;i++){
+        let r = Math.log(p[i]/p[i-1]);
+        v = w + a*r*r + b*v;
+    }
+
+    let sd = Math.sqrt(v);
+    return sd > 0.02 ? "HIGH" : sd > 0.01 ? "MID" : "LOW";
+}
+
+/* ===== UI FX ===== */
+
+function flash(){
+    const p = document.getElementById("pulse");
+    p.classList.add("active-pulse");
+    setTimeout(()=>p.classList.remove("active-pulse"),50);
+}
+
+/* ===== BYBIT WEBSOCKET (REPLACED BINANCE) ===== */
+
+const ws = new WebSocket("wss://stream.bybit.com/v5/public/linear");
+
+ws.onopen = () => {
+    document.getElementById("status").innerText = "LIVE";
+
+    ws.send(JSON.stringify({
+        op: "subscribe",
+        args: [
+            "liquidation.BTCUSDT",
+            "liquidation.ETHUSDT"
+        ]
+    }));
+};
+
+ws.onerror = (e) => {
+    console.log("WS ERROR", e);
+};
+
+ws.onmessage = (e) => {
+    flash();
+
+    try {
+        const msg = JSON.parse(e.data);
+
+        if(!msg.data) return;
+
+        const liq = msg.data[0];
+
+        const s = liq.symbol;
+        const price = parseFloat(liq.price);
+        const qty = parseFloat(liq.qty);
+        const side = liq.side;
+
+        const t = getTracker(s);
+        t.p.push(price);
+        if(t.p.length > MAX_LEN) t.p.shift();
+
+        const vol = getVol(t.p);
+
+        const tr = document.createElement("tr");
+
+        const signal = side === "Buy" ? "SHORT LIQ" : "LONG LIQ";
+
+        tr.innerHTML = `
+            <td>${new Date().toLocaleTimeString()}</td>
+            <td>${s}</td>
+            <td class="${side === "Buy" ? "sell-act" : "buy-act"}">${signal}</td>
+            <td>LIQUIDATION</td>
+            <td>${price}</td>
+            <td>${qty}</td>
+            <td>${vol}</td>
+        `;
+
+        document.getElementById("tbody").prepend(tr);
+
+        if(document.getElementById("tbody").rows.length > 60)
+            document.getElementById("tbody").deleteRow(60);
+
+    } catch(err){
+        console.log("PARSE ERROR:", err);
+    }
+};
+</script>
+
+</body>
+</html>
